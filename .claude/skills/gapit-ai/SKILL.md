@@ -93,9 +93,11 @@ The canonical, continuously updated source lives in this repository. All new kno
 ### 1. Environment Pre-check (before every GAPIT run)
 - Before running GAPIT, do an environment pre-check to confirm required resources and dependencies are ready, so `source(gapit_functions.txt)` does not `stop()` due to missing dependencies:
   - Whether an R version is available (`R.version` / `Rscript --version`).
-  - Whether dependencies are installed: `multtest`, `snpStats` (via Bioconductor), and on-demand packages such as `EMMREML`, `data.table`, `BGLR`, `rrBLUP`.
+  - Whether dependencies are installed: `multtest`, `snpStats` (via Bioconductor), and on-demand packages such as `EMMREML`, `data.table`, `bigmemory` (required by BLINK/FarmCPU), `BGLR`, `rrBLUP`.
   - Whether `gapit_functions.txt` exists at the skill-package path.
 - For Bioconductor dependencies, pre-check mirror connectivity on domestic (CN) networks; if installation fails, tell the user to run `install.packages` / `BiocManager::install` themselves first, rather than blindly retrying `source()`.
+- If GAPIT fails with "lme4 built with Matrix ABI version ..." conflict, reinstall matching versions with `install.packages(c("Matrix","lme4"), type="binary")` (prefer binary over source).
+- Run the batch pre-check with `requireNamespace(pkg, quietly=TRUE)` (about 1-2 seconds for 20 packages); check-only, no auto-install, to avoid inflating per-run overhead.
 - When the pre-check fails, give clear install/repair guidance before proceeding; do not throw "dependency missing caused `stop()`" back at the user.
 
 ### 2. Result-interpretation warnings (proactive, not silent)
@@ -149,7 +151,7 @@ The canonical, continuously updated source lives in this repository. All new kno
 ### 16. Polyploid applicability limit
 - For polyploid species (>2x), do not recommend mixed-model methods (MLM/CMLM/MLMM/SUPER/FarmCPU/BLINK, etc.) because GAPIT's kinship matrix and additive-effect assumptions are based on diploid 0/1/2 coding; proactively flag this limit for polyploid data and suggest dedicated polyploid tools (e.g. GWASpoly).
 
-## Code-Generation Error-Prevention Hard Rules (v1.0-beta.1.4)
+## Code-Generation Error-Prevention Hard Rules (v1.0-beta.1.5)
 
 ### 1. HapMap → numeric: use the main command only, no sub-functions
 - To convert HapMap-format genotype to numeric GD / GM, call the main command `GAPIT(G = myG, output.numerical = TRUE)`; GAPIT automatically converts HapMap to 0/1/2 numeric and writes `GAPIT.Genotype.Numerical.txt` (numeric GD) and `GAPIT.Genotype.map.txt` (GM).
@@ -175,6 +177,55 @@ The canonical, continuously updated source lives in this repository. All new kno
 
 ### 6. Feedback report truthfulness
 - AI-generated feedback reports must follow `FEEDBACK_REPORT_TEMPLATE.md` and honestly distinguish "fixes that actually worked" from "changes that were tried but had no effect"; do not present an ineffective change as the key fix, and do not omit problems.
+
+## User-Feedback-Driven Improvements (v1.0-beta.1.5)
+
+### 1. Very large datasets (>5M SNPs)
+- Above ~5M SNPs, GAPIT expands the genotype into an in-memory matrix; RAM ≈ individuals × SNPs × 8 bytes (apply ~2.5x redundancy), so reduce with PLINK/bcftools first:
+  - LD pruning: `plink --indep-pairwise <win> <step> <r2>`, and estimate the target SNP count after reduction.
+  - VCF → numeric/GAPIT: use PLINK 2.0 or bcftools in parallel; do NOT use `GAPIT.VCF2HapMap()` for tens of millions of SNPs (too slow).
+  - Recompute Bonferroni on the reduced SNP count: 0.05 / actual SNP count.
+- Memory & concurrency: estimate single-run RAM first (individuals × SNPs × 8 × 2.5), then set process count so concurrency × per-process RAM ≤ available RAM. Note GAPIT has no internal parallelism; parallelism is only at the external script level.
+
+### 2. GS prediction field semantics
+- `Prediction = BLUE.N + gBreedingValue` (absolute phenotype = fixed-effect estimate + centered breeding value).
+- `gBreedingValue` is a centered value (mean ≈ 0); interpreting it directly as phenotype wrongly suggests "all predicted individuals are below the mean". Use `Prediction` for absolute phenotype.
+- Compare methods by correlation only, not RMSE/bias (gBreedingValue has a centering offset).
+
+### 3. QTN index & reproducibility
+- `GAPIT.Phenotype.Simulation`'s `QTN.position` is the row index in the GM you passed in; simulation and GWAS MUST share the same QC'd GD/GM, otherwise QTN annotation shifts silently.
+- Simulation must call `set.seed()`, otherwise it is not reproducible. GAPIT has no internal seed parameter; with an external `set.seed()` results are fully reproducible.
+
+### 4. GAPIT return structure
+- `myGAPIT$GWAS` is a data.frame for a single model but a list for multiple models; column-name case is inconsistent (P.value/PValue/P) — use `tolower()` for tolerance.
+- In `buspred` prediction results, `RefInf`: 1 = reference (with phenotype), 2 = prediction (no phenotype, inferred).
+
+### 5. GS result-reporting convention
+- Report only the estimated genomic h2 and the correlation; do not strictly check prediction SD. Trait requirements differ; do not apply a uniform standardization.
+
+### 6. lmpred & MAS semantics
+- `lmpred=FALSE` → GAGBLUP (significant markers into the random kinship term); `lmpred=TRUE` → MAS (significant markers into a fixed linear model).
+- When BLINK selects no significant marker (log `Top snps have little effect, set seqQTN to NULL` — a warning, not an error), MAS/GAGBLUP degrade to a plain prediction instead of erroring.
+
+### 7. Output & engineering conventions
+- Emit a manifest (trait/model/method/file/rows/timestamp) to avoid reading stale files across runs.
+- For long tasks, write detailed logs to a file (`sink()`/`capture.output`) and print only stage progress to console; on Windows batch runs use `2>&1`.
+- Add checkpoint/resume and ETA; emit a done/missing list; sub-processes should return non-zero exit codes on failure.
+
+### 8. Result-interpretation additions
+- λ inflation with FDP=0: for multi-locus models (FarmCPU/BLINK) with large enough QTN effects, the background polygenic effect may be under-absorbed (high λ) yet significant markers are all true QTNs under Bonferroni; this does not mean no false-positive risk — an FDR threshold would expose it.
+- Subset vs whole-genome differences: lower SNP density in a subset → incomplete LD windows → unstable pseudo-QTN iteration, and λ may rise.
+- If BLINK/FarmCPU `λGC` returns NA, explain "λ unavailable" proactively instead of staying silent.
+
+### 9. Dependencies & environment
+- `bigmemory` is required by BLINK/FarmCPU (large matrices); include it in the pre-check.
+- lme4/Matrix ABI conflict: `install.packages(c("Matrix","lme4"), type="binary")`.
+- Bioconductor mirror path must match the Bioc version (R 4.4 → 3.20); fall back to the official source on failure.
+- If only a few GAPIT functions are needed (e.g. phenotype simulation), `parse()` the file and `eval()` only function definitions to avoid the top-level install and trailing code; consider providing a `gapit_load()` safe entry.
+
+### 10. Standard CV practice for GS
+- Do not mask phenotypes with NA for buspred in cross-validation; instead remove validation individuals from Y but keep them in GD, and let `RefInf=2` infer them (all 5 GS methods then produce output).
+- Emit a built-in CV summary (method/mean_r/sd_r/n_folds) and warn on missing folds.
 
 ## Feedback Report Format Hard Rules (v1.0-beta.1.1)
 
@@ -382,7 +433,7 @@ GAPIT.[module].[file type].[model].[trait]([version]).extension
 
 **Multi-model integration** uses `file.output=FALSE` and manual output, for example:
 ```r
-skill_dir <- "path/to/gapit-ai-claude-v1.0-beta.1.4"
+skill_dir <- "path/to/gapit-ai-claude-v1.0-beta.1.5"
 source(file.path(skill_dir, "data/gapit-resources/code/gapit_functions.txt"))
 pheno_file <- "phenotype.txt"; geno_file <- "genotype_numeric.txt"; map_file <- "SNP_information.txt"
 myY <- read.table(pheno_file, head = TRUE)
@@ -464,7 +515,7 @@ Best when QTN count is moderate (10–15); comparable to MAS when QTN<10; better
 #### 3. Correct usage
 Must supply full genotype data and reference-population phenotypes.
 ```r
-skill_dir <- "path/to/gapit-ai-claude-v1.0-beta.1.4"
+skill_dir <- "path/to/gapit-ai-claude-v1.0-beta.1.5"
 source(file.path(skill_dir, "data/gapit-resources/code/gapit_functions.txt"))
 myY <- read.table("phenotype.txt", head = TRUE)          # phenotype
 myGD <- read.table("genotype_numeric.txt", head = TRUE)  # full genotype

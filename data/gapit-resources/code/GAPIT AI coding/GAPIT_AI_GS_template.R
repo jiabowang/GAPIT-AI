@@ -47,7 +47,7 @@ rm(list = ls())
 ## =============================================================================
 
 # --- Path to the unzipped GAPIT AI skill package ------------------------------
-skill_dir <- "path/to/unzipped/gapit-ai-v1.0-beta.1.4"
+skill_dir <- "path/to/unzipped/gapit-ai-v1.0-beta.1.5"
 
 # --- Input files --------------------------------------------------------------
 geno_file <- "genotype_numeric.txt"      # numeric GD (individuals x markers)
@@ -101,7 +101,10 @@ for (pkg in c("multtest", "snpStats")) {
       if (requireNamespace(pkg, quietly = TRUE)) "OK" else "MISSING (Bioconductor)",
       "\n")
 }
-for (pkg in c("EMMREML", "data.table")) {
+# bigmemory is required by BLINK/FarmCPU (large in-memory matrices).
+# lme4/Matrix: if GAPIT fails with "Matrix ABI version" conflict, reinstall with
+#   install.packages(c("Matrix","lme4"), type="binary")
+for (pkg in c("EMMREML", "data.table", "bigmemory", "lme4", "Matrix")) {
   cat("  package", pkg, ":",
       if (requireNamespace(pkg, quietly = TRUE)) "OK" else "MISSING (optional)",
       "\n")

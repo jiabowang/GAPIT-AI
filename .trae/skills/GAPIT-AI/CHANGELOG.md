@@ -1,5 +1,26 @@
 # 变更记录
 
+## v1.0-beta.1.5
+
+### 反馈批次（2026-11 南京农大 GWAS 培训）驱动的修复与规则
+- 代码修复（`code/R/`，待整合进 `gapit_functions.txt`）：
+  - `GAPIT.IC.R`：加表型 NA 显式检测提示（P1-10）。CV 中把验证折设为 NA 时给出明确指引——「验证个体从 Y 移除、保留在 GD，由 RefInf=2 推断」。
+- 模式代码更新：
+  - GWAS/GS 模板环境预检加入 `bigmemory`（BLINK/FarmCPU 必需）与 `lme4`/`Matrix`（ABI 冲突提示）。
+  - 新增 `GAPIT_AI_GWAS_multi_template.R`：多模型 GWAS 批量对比（循环跑多模型 + 收集 λ/N_sig/Power/FDP/minP + 统一坐标并排曼哈顿图 + 汇总 CSV）。
+- 硬规则新增「用户反馈驱动的改进」章节（10 条，三份 SKILL.md）：
+  1. 超大数据集（>500 万 SNP）方案：LD pruning / PLINK 转换 / 内存估算 / Bonferroni 按实际 SNP 重算
+  2. GS 预测字段语义：Prediction = BLUE.N + gBreedingValue（gBreedingValue 为中心化值）
+  3. QTN 索引约束与可复现性：模拟与 GWAS 共用 QC；必须 set.seed
+  4. GAPIT 返回结构：$GWAS 类型/列名容错；RefInf 语义
+  5. GS 结果报告口径：只报 h2 与相关系数
+  6. lmpred 与 MAS 语义：FALSE=GAGBLUP、TRUE=MAS；无显著位点时退化不报错
+  7. 输出与工程规范：manifest / 日志 / checkpoint / 非零退出码
+  8. 结果解读补充：λ 膨胀但 FDP=0、子集 vs 全基因组、λGC NA
+  9. 依赖与环境：bigmemory、lme4/Matrix、Bioc 镜像、gapit_load 安全入口
+  10. CV 的 GS 标准做法：不用 NA 屏蔽，验证个体移出 Y 保留在 GD
+- 版本号由 v1.0-beta.1.4 升级为 v1.0-beta.1.5。
+
 ## v1.0-beta.1.4
 
 ### 反馈批次（2026-10-28 晚新增 4 份）驱动的修复与规则

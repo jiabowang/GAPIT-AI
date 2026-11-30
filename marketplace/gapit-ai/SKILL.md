@@ -90,9 +90,11 @@ description: "GAPIT AI (GAPIT5) expert skill for GWAS/GS analysis — installati
 ### 1. 环境预检（每次运行 GAPIT 前）
 - 每次准备运行 GAPIT 时，先做一次环境预检，确认必要资源与依赖包就绪，避免 `source(gapit_functions.txt)` 因依赖缺失而 `stop()` 中断：
   - R 版本是否可用（`R.version` / `Rscript --version`）。
-  - 依赖包是否齐全：`multtest`、`snpStats`（走 Bioconductor）以及 `EMMREML`、`data.table`、`BGLR`、`rrBLUP` 等按需包。
+  - 依赖包是否齐全：`multtest`、`snpStats`（走 Bioconductor）以及 `EMMREML`、`data.table`、`bigmemory`（BLINK/FarmCPU 必需）、`BGLR`、`rrBLUP` 等按需包。
   - `gapit_functions.txt` 是否存在于技能包路径。
 - 依赖包走 Bioconductor 时，国内网络优先预检镜像连通性；安装失败时提示用户自行 `install.packages` / `BiocManager::install` 后再运行，而非盲目重试 `source()`。
+- 若报「lme4 built with Matrix ABI version ...」冲突，用 `install.packages(c("Matrix","lme4"), type="binary")` 重装匹配版本（优先二进制再源码）。
+- 批量预检用 `requireNamespace(pkg, quietly=TRUE)` 逐包检查（约 1~2 秒检查 20 个包），只检查不自动安装，避免放大每次运行的时间开销。
 - 预检不通过时，先给出明确的安装/修复指引，再进入分析；不把"依赖缺失导致 `stop()`"直接抛回用户。
 
 ### 2. 结果解读告警（主动提示，而非静默）
@@ -146,7 +148,7 @@ description: "GAPIT AI (GAPIT5) expert skill for GWAS/GS analysis — installati
 ### 16. 多倍体适用性限制
 - 多倍体物种（>2 倍体）不建议使用基于混合模型的方法（MLM/CMLM/MLMM/SUPER/FarmCPU/BLINK 等），因 GAPIT 的亲缘矩阵与加性效应假设基于二倍体 0/1/2 编码；遇到多倍体数据时主动提示此限制，并建议改用多倍体专用工具（如 GWASpoly）。
 
-## 代码生成防错硬规则（v1.0-beta.1.4 新增）
+## 代码生成防错硬规则（v1.0-beta.1.5 新增）
 
 ### 1. HapMap 转数值：只用主命令，不用子函数
 - 把 HapMap 格式基因型转成数值型 GD / GM 时，直接调用主命令 `GAPIT(G = myG, output.numerical = TRUE)`；GAPIT 会自动把 HapMap 转成 0/1/2 数值型，并输出 `GAPIT.Genotype.Numerical.txt`（数值 GD）与 `GAPIT.Genotype.map.txt`（GM）。
@@ -172,6 +174,55 @@ description: "GAPIT AI (GAPIT5) expert skill for GWAS/GS analysis — installati
 
 ### 6. 反馈报告真实性
 - 由 AI 生成的反馈报告必须套用 `FEEDBACK_REPORT_TEMPLATE.md`，并如实区分"真正起作用的修复"与"尝试过但无效的改动"；不得把无效改动写成修复关键，不得漏记问题。
+
+## 用户反馈驱动的改进（v1.0-beta.1.5 新增）
+
+### 1. 超大数据集（>500 万 SNP）方案
+- 数据规模超过约 500 万 SNP 时，GAPIT 在 R 中把基因型展开为矩阵，内存 ≈ 个体数 × SNP 数 × 8 字节（建议再乘 2.5 倍冗余系数），必须先用 PLINK/bcftools 降维：
+  - LD pruning：`plink --indep-pairwise <窗口> <步长> <r²阈值>`，并预估降维后的目标 SNP 数。
+  - VCF → 数值型/GAPIT 格式：推荐 PLINK 2.0 或 bcftools 并行转换，不要用 `GAPIT.VCF2HapMap()` 处理千万级 SNP（极慢）。
+  - Bonferroni 阈值按降维后的实际 SNP 数重算：0.05 / 实际 SNP 数。
+- 内存与并发：先按「个体数 × SNP数 × 8 × 2.5」估算单次分析内存，再据此决定并行进程数（并发数 × 单进程内存 ≤ 可用内存）。注意 GAPIT 本身无并行代码，并行只能在外部脚本层面做。
+
+### 2. GS 预测字段语义
+- `Prediction` 与 `gBreedingValue` 的关系：`Prediction = BLUE.N + gBreedingValue`（绝对表型预测值 = 固定效应估计 + 中心化育种值）。
+- `gBreedingValue` 是「中心化」育种值（均值约 0），直接当表型解读会得出「预测群体整体低于均值」的错误结论；要绝对表型请用 `Prediction`。
+- 跨方法比较预测能力只比「相关系数」，不比 RMSE/偏差（gBreedingValue 有中心化偏移）。
+
+### 3. QTN 索引与可复现性
+- `GAPIT.Phenotype.Simulation` 返回的 `QTN.position` 是基于传入 GM 的行号；模拟表型与后续 GWAS **必须共用同一套 QC 后的 GD/GM**，否则 QTN 标注整体错位且无报错。
+- 模拟表型必须 `set.seed()`，否则不可复现。GAPIT 内部无随机种子参数，外部 `set.seed()` 后结果完全可复现。
+
+### 4. GAPIT 返回结构
+- `myGAPIT$GWAS` 单模型时是 data.frame，多模型时是 list；列名大小写不统一（`P.value`/`PValue`/`P`），下游解析需 `tolower()` 容错。
+- `buspred` 预测结果里 `RefInf`：1 = 参考群体（有表型），2 = 预测群体（无表型，被推断）。
+
+### 5. GS 结果报告口径
+- 只报告估计基因组 h2 与相关系数，不做预测值 SD 的严格校验；不同性状指标要求不同，不做统一标准化。
+
+### 6. lmpred 与 MAS 语义
+- `lmpred=FALSE` → GAGBLUP（显著位点进随机项 kinship）；`lmpred=TRUE` → MAS（显著位点进固定线性模型）。
+- 当 BLINK 未选出显著位点（日志 `Top snps have little effect, set seqQTN to NULL`，这是警报不是报错）时，MAS/GAGBLUP 会退化为普通预测，不报错。
+
+### 7. 输出与工程规范
+- 建议输出 manifest（性状/模型/方法/文件/行数/时间戳），避免多次运行读到旧文件。
+- 长任务把详细日志写文件（`sink()`/`capture.output`），控制台只打印阶段进度；批量运行 Windows 下统一 `2>&1`。
+- 长任务内置断点续跑（checkpoint）与 ETA，输出「完成/缺失」清单；子进程异常返回非零退出码。
+
+### 8. 结果解读补充
+- λ 膨胀但 FDP=0 的例外：多位点模型（FarmCPU/BLINK）在 QTN 效应足够大时，即使背景 polygenic 效应未被充分吸收（λ 高），Bonferroni 阈值下显著位点仍可能全为真 QTN；这不代表无假阳性风险，换 FDR 阈值会暴露。
+- 子集 vs 全基因组差异：子集 SNP 密度下降 → LD 窗口覆盖不全 → pseudo-QTN 迭代不稳定，λ 可能上升。
+- BLINK/FarmCPU 的 `λGC` 若返回 NA，主动说明「λ 不可用」，不要静默。
+
+### 9. 依赖与环境
+- `bigmemory` 是 BLINK/FarmCPU 必需包（大矩阵），环境预检需包含。
+- lme4/Matrix ABI 冲突用 `install.packages(c("Matrix","lme4"), type="binary")` 修复。
+- Bioconductor 镜像路径需与 Bioc 版本匹配（R 4.4 对应 3.20），失败时回退官方源。
+- 若只需少数 GAPIT 函数（如仅表型模拟），可 `parse()` 文件后仅 `eval()` 函数定义，避免触发顶层装包与尾部代码；建议提供 `gapit_load()` 安全入口。
+
+### 10. CV 的 GS 标准做法
+- 交叉验证中不要用 NA 屏蔽表型做 buspred；正确做法是「验证个体从 Y 中移除、保留在 GD 中」，由 `RefInf=2` 推断，5 种 GS 方法均可输出。
+- 内置 CV 汇总（method/mean_r/sd_r/n_folds），缺失折给出告警。
 
 ## 反馈报告格式硬规则（v1.0-beta.1.1 新增）
 
