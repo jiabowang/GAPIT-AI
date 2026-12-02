@@ -1,5 +1,22 @@
 # 变更记录
 
+## v1.0-beta.1.6
+
+### 南京农大反馈批次第二轮修复与发布整理
+- 代码修复（`code/R/`，已整合进 `gapit_functions.txt`）：
+  - `GAPIT.FarmCPU.R`：修复 `seqQTN=integer(0)` 时第 2 轮 fallback 条件漏判的问题，空向量与 `NULL` 统一按“无 pseudo-QTN”处理（P1-17）。
+  - `GAPIT.ID.R`、`GAPIT.Main.R`：统一把结果表列名 `Position ` 修正为 `Position`，消除尾部空格带来的下游读表失败（P1-12）。
+- 文档 / 硬规则更新：
+  - `GM` 数值型输入严格限定为 3 列：`SNP`、`Chromosome`、`Position`（P1-10）。
+  - 直接调用 `GAPIT.Manhattan(GI.MP=...)` 时，明确要求 `GI.MP` 至少 5 列，不再默认 3 列即可（P1-11）。
+  - `GAPIT.get.LL` 的 `cmpfun(function(...))` 定义方式写入文档提示，不改源码（P1-16）。
+  - 特定染色体 QTN 模拟不增加新参数，改为先对子集 `GD/GM` 过滤后再传给 `GAPIT.Phenotype.Simulation`（P1-18）。
+  - 旧课程脚本中的 `BLR` 统一视为过时写法，迁移声明改为 `BGLR`（P0-3）。
+  - 反馈报告命名规则升级为 `GAPIT_AI_feedback_YYYYMMDD_HHMMSS_<shortid>.md`，避免多用户并行撞号（P1-33）。
+- 发布整理：
+  - 同步三套技能目录（TRAE / Claude / marketplace）与 GitHub 仓库副本。
+  - 发布包版本由 `v1.0-beta.1.5` 升级为 `v1.0-beta.1.6`。
+
 ## v1.0-beta.1.5
 
 ### 反馈批次（2026-11 南京农大 GWAS 培训）驱动的修复与规则

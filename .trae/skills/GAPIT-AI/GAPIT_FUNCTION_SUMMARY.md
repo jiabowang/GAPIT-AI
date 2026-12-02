@@ -35,7 +35,7 @@
 - **`Y`**: 表型数据，必须包含Taxa列和性状列
 - **`G`**: HapMap格式基因型数据
 - **`GD`**: 数值型基因型数据（0,1,2编码）
-- **`GM`**: SNP信息（染色体、位置等）
+- **`GM`**: SNP信息（染色体、位置等）；数值型分析时必须严格只有 3 列：`SNP`、`Chromosome`、`Position`
 - **`KI`**: 亲缘关系矩阵，用于混合线性模型
 
 #### 2. 分析控制参数
@@ -147,6 +147,9 @@ if(file.output) {
 | `GAPIT.CVMergePC` | `X, Y` | 按 Taxa 合并协变量与主成分 |
 | `GAPIT.Phenotype.PCA.View` | `PC, myY` | 表型-PCA 可视化 |
 
+补充：
+- `GAPIT.PCA` 返回的 `$PCs` 可能包含全量主成分，外部脚本使用时应显式截取前 `PC.number` 列，而不要默认整表直接传入。
+
 ### 6. GWAS 核心（内部，供诊断定位）
 | 函数 | 签名 | 返回 |
 |---|---|---|
@@ -213,6 +216,12 @@ if(file.output) {
 | `GAPIT.Compression.Visualization` | `Compression, name.of.trait, file.output` | 压缩可视化 |
 | `GAPIT.Phenotype.afterGWAS` | `GWAS, GD, G, GM, Y, model, cutOff, ...` | 后处理 |
 | `GAPIT.Pruning` | `values, DPP` | LD 剪枝 |
+
+## 使用层硬规则补充
+
+- **`GAPIT.Manhattan` 的 `GI.MP` 输入**：直接调用低层绘图函数时，`GI.MP` 至少准备 5 列（前 3 列为 `Chr/Pos/P`，第 4 列可占位，第 5 列为行号/索引），不要只传 3 列。
+- **特定染色体 QTN 模拟**：`GAPIT.Phenotype.Simulation` 不额外增加“限定染色体”参数；如需在特定染色体上模拟，先对子集 `GD/GM` 过滤后再传入。
+- **`GAPIT.get.LL` 特殊定义**：该函数在源码中是 `compiler::cmpfun(function(...))` 形式；若使用“只加载普通 `name <- function(...)` 定义”的自定义 loader，会漏掉它。
 
 ## 常见问题定位索引（按函数名）
 

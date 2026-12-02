@@ -57,6 +57,8 @@ description: "GAPIT AI (GAPIT5) expert skill for GWAS/GS analysis — installati
 ### 3. 统一 QC 规则
 - 在调用 `GAPIT` 之前，先做轻量统一 QC（MAF + 缺失率 + 单态标记），并把 QC 结果打印出来，让用户明确知道后续是用“质控后的数据”进行分析。
 - 不默认替用户决定阈值；阈值作为可配置参数（如 MAF < 0.05、缺失率 > 0.20）。
+- 数值型基因型分析时，`GM` 必须严格只有 3 列：`SNP`、`Chromosome`、`Position`；禁止附加 `index_genome`、备注列或其他辅助列，否则 GAPIT 内部强转后容易静默错位。
+- 直接调用 `GAPIT.Manhattan(GI.MP=...)` 时，传入对象至少准备 5 列（前 3 列为 `Chr/Pos/P`，第 4 列可占位，第 5 列为行号/索引）；不要只传 3 列后直接调用。
 
 ### 4. Pred 动态列名
 - 提取 GAPIT `Pred` 预测列时，禁止硬编码列号（如 `Pred[, c(1,10,11)]`）。
@@ -73,6 +75,7 @@ description: "GAPIT AI (GAPIT5) expert skill for GWAS/GS analysis — installati
 - `pv.cut`：控制 GAGBLUP 随机项 kinship 所用标记比例（默认 `0.2` = 20%；标记按 P 值升序、去显著位点后取前 `pv.cut` 比例）
 - BayesB：外挂 `BGLR` 包（`ETA = list(list(X=Z, model="BayesB"))`）
 - rrBLUP：外挂 `rrBLUP` 包（`mixed.solve`）
+- 旧课程脚本里若出现 `library(BLR)`，统一视为过时写法：`BLR` 已从 CRAN 归档，当前一律改用 `BGLR`，必要时写 `BGLR::BLR()` 兼容原接口思路。
 - 交叉验证统一“手动划分 folds + NA 掩盖测试表型 + 循环调用 `GAPIT` + 动态提取 `Pred`”，禁止生成 `GAPIT.CV(...)`。
 
 ### 7. 双指标准确率
@@ -177,6 +180,11 @@ description: "GAPIT AI (GAPIT5) expert skill for GWAS/GS analysis — installati
 - R 变量名只允许字母、数字、下划线 `_`、点 `.`；禁止连字符 `-`（如 `tax-names` 非法，应写 `tax_names` 或 `tax.names`）。
 - 修同一处代码多次失败时，改为整文件重写，不要反复局部替换。
 
+### 4.1 `GAPIT.get.LL` 的加载提示
+- `GAPIT.get.LL` 在源码里是 `compiler::cmpfun(function(...))` 形式，不是普通的 `name <- function(...)`。
+- 若采用“只解析普通函数定义”的精简加载器，`GAPIT.get.LL` 会被漏掉，后续 `sBLUP` / `FarmCPU` / `SUPER` 等流程可能报对象不存在。
+- 因此：要么完整 `source(gapit_functions.txt)`，要么在自定义 loader 中显式兼容 `cmpfun(function(...))` 形式。
+
 ### 5. 报错先回模板核对参数
 - 每次调用 `GAPIT()` 前，重新对照模式代码模板核对参数名：`G=` 只用于 HapMap 格式，`GD=` / `GM=` 用于数值型基因型。
 - 数值型基因型必须用 `GD=` + `GM=`，禁止误传给 `G=`（否则报 `Genotype data and map files should be in pair`）。
@@ -206,6 +214,7 @@ description: "GAPIT AI (GAPIT5) expert skill for GWAS/GS analysis — installati
 ### 4. GAPIT 返回结构
 - `myGAPIT$GWAS` 单模型时是 data.frame，多模型时是 list；列名大小写不统一（`P.value`/`PValue`/`P`），下游解析需 `tolower()` 容错。
 - `buspred` 预测结果里 `RefInf`：1 = 参考群体（有表型），2 = 预测群体（无表型，被推断）。
+- 旧版本 GAPIT 输出表里可能出现 `Position `（尾部带空格）；下游脚本读取列名时先 `trimws(colnames(...))`，以兼容旧结果文件。
 
 ### 5. GS 结果报告口径
 - 只报告估计基因组 h2 与相关系数，不做预测值 SD 的严格校验；不同性状指标要求不同，不做统一标准化。
@@ -234,12 +243,17 @@ description: "GAPIT AI (GAPIT5) expert skill for GWAS/GS analysis — installati
 - 交叉验证中不要用 NA 屏蔽表型做 buspred；正确做法是「验证个体从 Y 中移除、保留在 GD 中」，由 `RefInf=2` 推断，5 种 GS 方法均可输出。
 - 内置 CV 汇总（method/mean_r/sd_r/n_folds），缺失折给出告警。
 
+### 11. 特定染色体 QTN 模拟
+- 不为 `GAPIT.Phenotype.Simulation` 额外增加“限定染色体”参数。
+- 若用户要在特定染色体上模拟 QTN，先把目标染色体对应的 `GD/GM` 子集取出，再把该子集传给 `GAPIT.Phenotype.Simulation`。
+- 若后续还要映射回全基因组，保留子集到全基因组的索引表，再把返回的 `QTN.position` 映射回原始 `GM`。
+
 ## 反馈报告格式硬规则（v1.0-beta.1.1 新增）
 
 ### 统一命名
-- 每份反馈报告单独成文件，文件名固定为 `GAPIT_AI_feedback_YYYYMMDD_NNN.md`。
-- `YYYYMMDD` 为报告日期，`NNN` 为当日三位流水号（`001` 起递增）。
-- 名称 + 日期 + 编号三者组合保证全局唯一，绝不重名。
+- 每份反馈报告单独成文件，文件名固定为 `GAPIT_AI_feedback_YYYYMMDD_HHMMSS_<shortid>.md`。
+- `YYYYMMDD` 为报告日期，`HHMMSS` 为生成时间，`<shortid>` 为 4~6 位短标识（可用随机短哈希、用户标识截断或会话短 ID）。
+- 仅用“日期 + 当日流水号”会在多用户并行反馈时撞号；名称 + 日期 + 时间 + 短标识四者组合才视为全局唯一。
 
 ### 固定结构
 - 每份报告按以下小节顺序整理，不得增删或改名：基本信息（反馈编号 / 报告日期 / 反馈者 / 技能版本）→ 用户需求 → 使用体验 → 问题与建议 → 功能代码修改 → 处理状态。

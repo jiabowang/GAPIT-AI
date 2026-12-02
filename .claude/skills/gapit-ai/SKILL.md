@@ -50,6 +50,8 @@ The canonical, continuously updated source lives in this repository. All new kno
 ### 3. Unified QC Rule
 - Before calling `GAPIT`, run a lightweight unified QC pass (MAF + missing rate + monomorphic markers), and print the QC summary so the user knows the analysis runs on quality-controlled data.
 - Do not silently decide thresholds; treat them as configurable parameters (e.g., MAF < 0.05, missing rate > 0.20).
+- For numeric-genotype analyses, `GM` must contain exactly 3 columns: `SNP`, `Chromosome`, and `Position`. Do not append helper columns such as genome indices or notes, because GAPIT may silently coerce and misalign them.
+- When calling `GAPIT.Manhattan(GI.MP=...)` directly, prepare at least 5 columns in `GI.MP` (first 3 columns = `Chr/Pos/P`, 4th can be a placeholder, 5th is row index / marker index). Do not pass only 3 columns to the low-level plotting function.
 
 ### 4. Dynamic Pred Column Names
 - When extracting GAPIT `Pred` prediction columns, never hard-code column indices (e.g., `Pred[, c(1,10,11)]`).
@@ -66,6 +68,7 @@ The canonical, continuously updated source lives in this repository. All new kno
 - `pv.cut`: controls the fraction of non-significant markers used for the GAGBLUP random kinship (default `0.2` = 20%; markers are sorted by ascending P value, significant ones removed, then the top `pv.cut` fraction is kept).
 - BayesB: external `BGLR` package (`ETA = list(list(X=Z, model="BayesB"))`).
 - rrBLUP: external `rrBLUP` package (`mixed.solve`).
+- If an old course script still shows `library(BLR)`, treat it as obsolete. `BLR` has been archived from CRAN; use `BGLR` instead, and if needed write `BGLR::BLR()` to preserve the old calling style.
 - Cross-validation always uses "manual folds + NA masking of test phenotypes + loop calling `GAPIT` + dynamic `Pred` extraction"; never generate `GAPIT.CV(...)`.
 
 ### 7. Dual Accuracy Metrics
@@ -170,6 +173,11 @@ The canonical, continuously updated source lives in this repository. All new kno
 - R variable names may only use letters, digits, underscore `_`, and dot `.`; hyphens `-` are forbidden (e.g. `tax-names` is illegal; use `tax_names` or `tax.names`).
 - When a single edit keeps failing, rewrite the whole file instead of repeatedly patching the same spot.
 
+### 4.1 `GAPIT.get.LL` loading note
+- `GAPIT.get.LL` is defined as `compiler::cmpfun(function(...))`, not as a plain `name <- function(...)`.
+- If you use a minimalist loader that keeps only plain function definitions, `GAPIT.get.LL` will be skipped and downstream `sBLUP` / `FarmCPU` / `SUPER` code may fail with "object not found".
+- Therefore either `source(gapit_functions.txt)` fully, or make the custom loader explicitly support the `cmpfun(function(...))` form.
+
 ### 5. On error, return to the template and re-check parameters
 - Before every `GAPIT()` call, re-check parameter names against the mode-code template: `G=` is for HapMap format only, while `GD=` / `GM=` are for numeric genotype.
 - Numeric genotype must use `GD=` + `GM=`; never pass it to `G=` (otherwise you get `Genotype data and map files should be in pair`).
@@ -199,6 +207,7 @@ The canonical, continuously updated source lives in this repository. All new kno
 ### 4. GAPIT return structure
 - `myGAPIT$GWAS` is a data.frame for a single model but a list for multiple models; column-name case is inconsistent (P.value/PValue/P) — use `tolower()` for tolerance.
 - In `buspred` prediction results, `RefInf`: 1 = reference (with phenotype), 2 = prediction (no phenotype, inferred).
+- Older GAPIT outputs may still contain a column named `Position ` with a trailing space; run `trimws(colnames(...))` before column matching when reading legacy result files.
 
 ### 5. GS result-reporting convention
 - Report only the estimated genomic h2 and the correlation; do not strictly check prediction SD. Trait requirements differ; do not apply a uniform standardization.
@@ -227,12 +236,22 @@ The canonical, continuously updated source lives in this repository. All new kno
 - Do not mask phenotypes with NA for buspred in cross-validation; instead remove validation individuals from Y but keep them in GD, and let `RefInf=2` infer them (all 5 GS methods then produce output).
 - Emit a built-in CV summary (method/mean_r/sd_r/n_folds) and warn on missing folds.
 
+### 11. Chromosome-specific QTN simulation
+- Do not add a new "target chromosome" parameter to `GAPIT.Phenotype.Simulation`.
+- If the user wants QTN only on certain chromosomes, subset `GD/GM` to those chromosomes first, then pass that subset into `GAPIT.Phenotype.Simulation`.
+- If later mapping back to the full genome is needed, keep an index map from the subset back to the original `GM`, then remap the returned `QTN.position`.
+
+### 12. Feedback report naming
+- Name each report as `GAPIT_AI_feedback_YYYYMMDD_HHMMSS_<shortid>.md`.
+- `YYYYMMDD` is the report date, `HHMMSS` is the generation time, and `<shortid>` is a 4-6 character short identifier (short hash, user-token prefix, or session short ID).
+- Do not use `YYYYMMDD_NNN` only; daily sequence numbers collide across multiple users and parallel sessions.
+
 ## Feedback Report Format Hard Rules (v1.0-beta.1.1)
 
 ### Unified Naming
-- Each feedback report is its own file, named `GAPIT_AI_feedback_YYYYMMDD_NNN.md`.
-- `YYYYMMDD` is the report date; `NNN` is a 3-digit daily sequence starting at `001`.
-- The name + date + sequence combination guarantees global uniqueness; no two reports collide.
+- Each feedback report is its own file, named `GAPIT_AI_feedback_YYYYMMDD_HHMMSS_<shortid>.md`.
+- `YYYYMMDD` is the report date, `HHMMSS` is the generation time, and `<shortid>` is a 4-6 character short identifier.
+- Do not rely on date + daily sequence only; name + date + time + short identifier is the global-uniqueness rule.
 
 ### Fixed Structure
 - Each report follows this section order, without adding, removing, or renaming sections: basic info (feedback ID / report date / reporter / skill version) → user needs → usage experience → problems & suggestions → functional code modifications → processing status.

@@ -7,16 +7,17 @@
 反馈报告文件名固定为：
 
 ```
-GAPIT_AI_feedback_YYYYMMDD_NNN.md
+GAPIT_AI_feedback_YYYYMMDD_HHMMSS_<shortid>.md
 ```
 
 其中：
 
 - `GAPIT_AI_feedback` 是贯通不变的前缀。
 - `YYYYMMDD` 是报告日期，例如 `20261015`。
-- `NNN` 是当日的三位流水号，从 `001` 开始依次递增，例如 `001`、`002`。
+- `HHMMSS` 是生成时间，例如 `142530`。
+- `<shortid>` 是 4~6 位短标识，可用随机短哈希、反馈者标识截断或会话短 ID。
 
-名称 + 日期 + 编号三者组合保证全局唯一，任何两份反馈都不会重名。示例：`GAPIT_AI_feedback_20261015_001.md`。
+仅用“日期 + 当日流水号”在多用户并行反馈时会撞号，因此必须使用“名称 + 日期 + 时间 + 短标识”组合保证全局唯一。示例：`GAPIT_AI_feedback_20261015_142530_a1b2.md`。
 
 ## 报告结构
 
@@ -25,7 +26,7 @@ GAPIT_AI_feedback_YYYYMMDD_NNN.md
 ```markdown
 # GAPIT AI 反馈报告
 
-**反馈编号**: GAPIT_AI_feedback_YYYYMMDD_NNN
+**反馈编号**: GAPIT_AI_feedback_YYYYMMDD_HHMMSS_<shortid>
 **报告日期**: YYYY-MM-DD
 **反馈者**: [姓名/昵称]
 **技能版本**: [例如 v1.0-beta.1.5]

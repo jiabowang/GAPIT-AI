@@ -7,14 +7,15 @@ This file defines the unified format for GAPIT AI (GAPIT5) feedback reports. All
 Feedback report files are named:
 
 ```
-GAPIT_AI_feedback_YYYYMMDD_NNN.md
+GAPIT_AI_feedback_YYYYMMDD_HHMMSS_<shortid>.md
 ```
 
 - `GAPIT_AI_feedback` is the fixed prefix.
 - `YYYYMMDD` is the report date, e.g. `20261015`.
-- `NNN` is a 3-digit daily sequence starting at `001`.
+- `HHMMSS` is the generation time, e.g. `142530`.
+- `<shortid>` is a 4-6 character short identifier, such as a short hash, reporter-token prefix, or session short ID.
 
-The name + date + sequence combination guarantees global uniqueness. Example: `GAPIT_AI_feedback_20261015_001.md`.
+Do not rely on `YYYYMMDD_NNN` alone: daily sequence numbers collide across multiple users and parallel sessions. Use name + date + time + short identifier to guarantee global uniqueness. Example: `GAPIT_AI_feedback_20261015_142530_a1b2.md`.
 
 ## Report structure
 
@@ -23,7 +24,7 @@ Each report contains the following sections in a fixed order; do not add, remove
 ```markdown
 # GAPIT AI Feedback Report
 
-**Feedback ID**: GAPIT_AI_feedback_YYYYMMDD_NNN
+**Feedback ID**: GAPIT_AI_feedback_YYYYMMDD_HHMMSS_<shortid>
 **Report date**: YYYY-MM-DD
 **Reporter**: [name / nickname]
 **Skill version**: [e.g. v1.0-beta.1.5]
